@@ -29,7 +29,7 @@
   .btn.ok{background:#1e7d45}
   .btn.no{background:var(--red)}
   .btn.ghost{background:#fff;color:#2a3350;border:1px solid #cfd6e4;margin-top:10px}
-  .aviso{background:#fff7e6;border:1px solid #ffd98a;border-radius:12px;padding:14px 16px;font-size:14px;line-height:1.5;color:#6b4e00}
+  .aviso{background:#fff7e6;border:1px solid #ffd98a;border-radius:12px;padding:12px 14px;font-size:13.5px;line-height:1.5;color:#6b4e00;margin-top:14px}
   .aviso b{color:#8a4b00}
   .semprc{background:#fdecec;border:1px solid #f6c9cc;border-radius:10px;padding:10px 12px;font-size:13px;color:#8a1f26;margin-bottom:4px}
   .hint{font-size:12px;color:#6b7390;margin-top:14px;text-align:center}
@@ -44,7 +44,7 @@
 <script>
 // ======== CONFIG ========
 const SUPABASE_URL = "https://ezztiammjdkyhurqjecn.supabase.co"; // já preenchido
-const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV6enRpYW1tamRreWh1cnFqZWNuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ0MzI2NTcsImV4cCI6MjExMDAwODY1N30.6cE4x8lLp1zF2rsq4rd6sMd78UgDFHdQEsbHA5nbo3A"; // <-- COLE sua chave anon (copie do painel.html ou do responder antigo)
+const SUPABASE_ANON_KEY = "COLE_AQUI_A_CHAVE_ANON"; // <-- COLE sua chave anon
 // ========================
 
 const NAVY = "#1E2448", RED = "#E11E25";
@@ -68,6 +68,9 @@ const rota = P("rota"), tip = P("tip"), apg = P("apg"), ti = P("ti"), tm = P("tm
 const semPreco = P("sp") === "1";
 const ehNegociacao = acaoUI === "negociacao";
 
+// dados coletados na 1ª tela (matrícula, preço, alteração) ficam aqui
+let dados1 = {};
+
 function telaErro(msg){
   render(`<div class="top" style="background:${RED}"><h1>Não foi possível abrir</h1></div>
     <div class="body center"><p>${esc(msg)}</p><p class="hint">Pode fechar esta aba.</p></div>`);
@@ -75,7 +78,7 @@ function telaErro(msg){
 
 function resumoHtml(){
   const tetos = semPreco
-    ? `<div class="semprc">⚠️ Rota sem preço na tabela — informe a tarifa (s/ ICMS) do Faturamento abaixo.</div>`
+    ? `<div class="semprc">⚠️ Rota sem preço na tabela — informe a tarifa (s/ ICMS) do Faturamento.</div>`
     : `<div class="tetos">
          <div class="teto"><small>🎯 Ideal · 12%</small><b>${ti?brl(ti):"—"}</b></div>
          <div class="teto"><small>⛔ Máximo · 10%</small><b>${tm?brl(tm):"—"}</b></div>
@@ -86,17 +89,88 @@ function resumoHtml(){
     ${tetos}</div>`;
 }
 
-// ===== ETAPA 1: confirmação (assumir OU negociação) =====
+const AVISO_ACEITE = `<div class="aviso">⚠️ <b>Atenção:</b> ao confirmar, o robô realizará o <b>aceite automático desta rota no Meli</b>.</div>`;
+
+// ===== 1ª TELA (A): com preço -> confirmação de aceite =====
 function telaConfirmacao(){
-  const titulo = ehNegociacao ? "🤝 Negociação Direta" : "✅ Assumir frete";
-  render(`<div class="top"><h1>${titulo}</h1><p>Confirmação do aceite automático</p></div>
-    <div class="body">${resumoHtml()}
-    <div class="aviso">⚠️ <b>Atenção:</b> ao confirmar, o robô realizará o <b>aceite automático desta rota no Meli</b>. Deseja prosseguir?</div>
+  render(`<div class="top"><h1>✅ Assumir frete</h1><p>Confirmação do aceite automático</p></div>
+    <div class="body">${resumoHtml()}${AVISO_ACEITE}
     <button class="btn ok" id="bConf">Confirmar aceite automático</button>
     <button class="btn ghost" id="bCanc">Cancelar</button>
     <p class="hint" id="msg"></p></div>`);
   document.getElementById("bCanc").addEventListener("click", telaCancelado);
-  document.getElementById("bConf").addEventListener("click", iniciarAceite);
+  document.getElementById("bConf").addEventListener("click", (e)=>{ dados1 = {}; iniciarAceite(e.target); });
+}
+
+// ===== 1ª TELA (B): sem preço -> matrícula + preço do Faturamento =====
+function telaSemPreco(){
+  render(`<div class="top"><h1>✅ Assumir frete</h1><p>Rota sem precificação</p></div>
+    <div class="body">${resumoHtml()}
+    <form id="f1">
+      <label>Matrícula <span class="req">*</span></label>
+      <input name="matricula" required autocomplete="off" placeholder="Sua matrícula">
+      <label>Preço da rota (s/ ICMS) informado pelo Faturamento <span class="req">*</span></label>
+      <input name="preco" required inputmode="decimal" placeholder="Ex.: 2500,00">
+      ${AVISO_ACEITE}
+      <button class="btn ok" type="submit">Confirmar e aceitar</button>
+      <button class="btn ghost" type="button" id="bCanc">Cancelar</button>
+      <p class="hint" id="msg"></p>
+    </form></div>`);
+  document.getElementById("bCanc").addEventListener("click", telaCancelado);
+  document.getElementById("f1").addEventListener("submit", (e)=>{
+    e.preventDefault();
+    const f = e.target, msg = document.getElementById("msg");
+    const matricula = f.matricula.value.trim();
+    const preco = parseBRL(f.preco.value);
+    if(!matricula){ msg.textContent = "Informe a matrícula."; return; }
+    if(preco===null){ msg.textContent = "Informe a tarifa (s/ICMS) do Faturamento."; return; }
+    dados1 = { matricula, preco };
+    iniciarAceite(f.querySelector('button[type="submit"]'));
+  });
+}
+
+// ===== 1ª TELA (C): negociação direta -> matrícula + alteração (+ preço se sem tabela) =====
+function telaNegociacao(){
+  const campoPreco = semPreco ? `
+      <label>Preço da rota (s/ ICMS) informado pelo Faturamento <span class="req">*</span></label>
+      <input name="preco" required inputmode="decimal" placeholder="Ex.: 2500,00">` : "";
+  render(`<div class="top"><h1>🤝 Negociação Direta</h1><p>Informe o ajuste feito com o cliente</p></div>
+    <div class="body">${resumoHtml()}
+    <form id="f1">
+      <label>Matrícula <span class="req">*</span></label>
+      <input name="matricula" required autocomplete="off" placeholder="Sua matrícula">
+      <label>O que foi alterado com o cliente? <span class="req">*</span></label>
+      <select name="alt" required>
+        <option value="">Selecione…</option>
+        <option value="tipologia">Tipologia</option>
+        <option value="horario">Horário de apresentação</option>
+        <option value="ambos">Ambos</option>
+      </select>
+      <label>Detalhe da alteração <span class="req">*</span></label>
+      <textarea name="detalhe" rows="2" required placeholder="Ex.: Truck → Carreta; apresentação 14h → 16h"></textarea>
+      ${campoPreco}
+      ${AVISO_ACEITE}
+      <button class="btn ok" type="submit">Confirmar e aceitar</button>
+      <button class="btn ghost" type="button" id="bCanc">Cancelar</button>
+      <p class="hint" id="msg"></p>
+    </form></div>`);
+  document.getElementById("bCanc").addEventListener("click", telaCancelado);
+  document.getElementById("f1").addEventListener("submit", (e)=>{
+    e.preventDefault();
+    const f = e.target, msg = document.getElementById("msg");
+    const matricula = f.matricula.value.trim();
+    const alt = f.alt.value, detalhe = f.detalhe.value.trim();
+    if(!matricula){ msg.textContent = "Informe a matrícula."; return; }
+    if(!alt){ msg.textContent = "Selecione o que foi alterado."; return; }
+    if(!detalhe){ msg.textContent = "Descreva a alteração."; return; }
+    dados1 = { matricula, alt, detalhe };
+    if(semPreco){
+      const preco = parseBRL(f.preco.value);
+      if(preco===null){ msg.textContent = "Informe a tarifa (s/ICMS) do Faturamento."; return; }
+      dados1.preco = preco;
+    }
+    iniciarAceite(f.querySelector('button[type="submit"]'));
+  });
 }
 
 function telaCancelado(){
@@ -105,24 +179,41 @@ function telaCancelado(){
       <p>Nenhum aceite foi disparado.</p><p class="hint">Pode fechar esta aba.</p></div>`);
 }
 
-async function iniciarAceite(){
-  const btn = document.getElementById("bConf"), msg = document.getElementById("msg");
-  btn.disabled = true; btn.textContent = "Enviando...";
-  // acao no banco é sempre 'assumido' (negociação é um aceite com flag no formulário)
-  const row = {
-    alerta_id:+a, oferta_id:+o, request_id:+r, acao:"assumido",
-    meli_status:"AGUARDANDO_ACEITE_MELI", confirmado_em:new Date().toISOString(),
-  };
+// ===== dispara o aceite (com os dados da 1ª tela) e aguarda o robô =====
+async function iniciarAceite(btn){
+  const msg = document.getElementById("msg");
+  const orig = btn ? btn.textContent : "";
+  const falha = (txt) => { if(msg) msg.textContent = txt; if(btn){ btn.disabled=false; btn.textContent=orig; } };
+  if(btn){ btn.disabled = true; btn.textContent = "Enviando..."; }
+
   try{
+    // rota sem preço -> aprende a tarifa no banco
+    if(semPreco){
+      const tar = {
+        rota_normalizada: rota.split(" ➔ ").join("_"),
+        tipologia: (tip||"").toUpperCase(),
+        preco_sem_icms: dados1.preco,
+        matricula_cadastro: dados1.matricula,
+      };
+      const rt = await fetch(`${SUPABASE_URL}/rest/v1/tarifas_aprendidas`, {
+        method:"POST", headers:{...SB_HEADERS,"Prefer":"return=minimal"}, body:JSON.stringify(tar) });
+      if(rt.status !== 201){ await rt.text(); return falha("Erro ao gravar a tarifa ("+rt.status+")."); }
+    }
+
+    const row = {
+      alerta_id:+a, oferta_id:+o, request_id:+r, acao:"assumido",
+      meli_status:"AGUARDANDO_ACEITE_MELI", confirmado_em:new Date().toISOString(),
+    };
+    if(dados1.matricula) row.matricula = dados1.matricula;
+    if(semPreco) row.preco_informado = dados1.preco;
+    if(ehNegociacao){ row.tipo_fechamento = "negociacao_direta"; row.alteracao_tipo = dados1.alt; row.alteracao_detalhe = dados1.detalhe; }
+
     const resp = await fetch(`${SUPABASE_URL}/rest/v1/respostas_operacao`, {
       method:"POST", headers:{...SB_HEADERS,"Prefer":"return=minimal"}, body:JSON.stringify(row) });
     if(resp.status===201 || resp.status===409){ telaAguardando(); pollStatus(0); return; }
-    await resp.text();
-    msg.textContent = "Erro ao disparar ("+resp.status+"). Tente novamente.";
-    btn.disabled=false; btn.textContent="Confirmar aceite automático";
+    await resp.text(); falha("Erro ao disparar ("+resp.status+"). Tente novamente.");
   }catch(e){
-    msg.textContent = "Falha de conexão. Tente novamente.";
-    btn.disabled=false; btn.textContent="Confirmar aceite automático";
+    falha("Falha de conexão. Tente novamente.");
   }
 }
 
@@ -139,7 +230,7 @@ async function pollStatus(tentativa){
     if(resp.ok){
       const arr = await resp.json();
       const st = (arr && arr[0]) ? arr[0].meli_status : null;
-      if(st === "ACEITO_MELI"){ formDados(); return; }
+      if(st === "ACEITO_MELI"){ formOperacional(); return; }
       if(st === "FALHA_MELI"){ telaIndisponivel(); return; }
     }
   }catch(e){}
@@ -160,87 +251,47 @@ function telaDemorou(){
       <p class="hint">Pode fechar esta aba.</p></div>`);
 }
 
-// ===== ETAPA 2: formulário (rota já aceita) =====
-function formDados(){
-  const campoPreco = semPreco ? `
-      <label>Preço da rota (s/ ICMS) informado pelo Faturamento <span class="req">*</span></label>
-      <input name="preco" required inputmode="decimal" placeholder="Ex.: 2500,00">` : "";
-  const campoNeg = ehNegociacao ? `
-      <label>O que foi alterado? <span class="req">*</span></label>
-      <select name="alt" required>
-        <option value="">Selecione…</option>
-        <option value="tipologia">Tipologia</option>
-        <option value="horario">Horário de apresentação</option>
-        <option value="ambos">Ambos</option>
-      </select>
-      <label>Detalhe da alteração <span class="req">*</span></label>
-      <textarea name="detalhe" rows="2" required placeholder="Ex.: Truck → Carreta; apresentação 14h → 16h"></textarea>` : "";
+// ===== 2ª TELA: dados operacionais (rota já aceita) =====
+function formOperacional(){
+  const campoMat = dados1.matricula ? "" : `
+      <label>Matrícula <span class="req">*</span></label>
+      <input name="matricula" required autocomplete="off" placeholder="Sua matrícula">`;
   const titulo = ehNegociacao ? "🤝 Rota aceita (Negociação Direta)" : "✅ Rota aceita!";
   render(`<div class="top" style="background:#1e7d45"><h1>${titulo}</h1><p>Agora preencha os dados do frete</p></div>
     <div class="body">${resumoHtml()}
-    <form id="f">
-      <label>Matrícula <span class="req">*</span></label>
-      <input name="matricula" required autocomplete="off" placeholder="Sua matrícula">
-      ${campoPreco}
+    <form id="f2">
+      ${campoMat}
       <label>Parceiro / Transportador <span class="req">*</span></label>
       <input name="transportador" required autocomplete="off" placeholder="Nome do transportador">
       <label>Valor acordado (R$) <span class="req">*</span></label>
       <input name="valor" required inputmode="decimal" placeholder="Ex.: 2050,00">
-      ${campoNeg}
       <label>Placa</label>
       <input name="placa" autocomplete="off" placeholder="Opcional">
       <button class="btn ok" type="submit">Salvar dados</button>
       <p class="hint" id="msg">A rota já foi aceita no Meli. Preencha e o faturamento será avisado.</p>
     </form></div>`);
-  document.getElementById("f").addEventListener("submit", onSalvar);
+  document.getElementById("f2").addEventListener("submit", onSalvarOperacional);
 }
 
-async function onSalvar(e){
+async function onSalvarOperacional(e){
   e.preventDefault();
   const f = e.target, btn = f.querySelector("button"), msg = document.getElementById("msg");
-  const matricula = f.matricula.value.trim();
+  const matricula = dados1.matricula || (f.matricula ? f.matricula.value.trim() : "");
   const transportador = f.transportador.value.trim();
   if(!matricula){ msg.textContent = "Informe a matrícula."; return; }
   if(!transportador){ msg.textContent = "Informe o transportador."; return; }
   const valor = parseBRL(f.valor.value);
   if(valor===null){ msg.textContent = "Informe um valor acordado válido."; return; }
 
-  let preco = null;
-  if(semPreco){
-    preco = parseBRL(f.preco.value);
-    if(preco===null){ msg.textContent = "Informe a tarifa (s/ ICMS) do Faturamento."; return; }
-  }
-  let alt = "", detalhe = "";
-  if(ehNegociacao){
-    alt = f.alt.value; detalhe = f.detalhe.value.trim();
-    if(!alt){ msg.textContent = "Selecione o que foi alterado."; return; }
-    if(!detalhe){ msg.textContent = "Descreva a alteração."; return; }
-  }
+  const row = { transportador_alocado:transportador, valor_fechado:valor };
+  const p = f.placa.value.trim(); if(p) row.placa_veiculo = p;
+  if(!dados1.matricula) row.matricula = matricula;
 
   btn.disabled = true; btn.textContent = "Salvando...";
   try{
-    // 1) rota sem preço -> aprende a tarifa no banco
-    if(semPreco){
-      const tar = {
-        rota_normalizada: rota.split(" ➔ ").join("_"),
-        tipologia: (tip||"").toUpperCase(),
-        preco_sem_icms: preco,
-        matricula_cadastro: matricula,
-      };
-      const rt = await fetch(`${SUPABASE_URL}/rest/v1/tarifas_aprendidas`, {
-        method:"POST", headers:{...SB_HEADERS,"Prefer":"return=minimal"}, body:JSON.stringify(tar) });
-      if(rt.status !== 201){ await rt.text(); msg.textContent="Erro ao gravar a tarifa ("+rt.status+")."; btn.disabled=false; btn.textContent="Salvar dados"; return; }
-    }
-
-    // 2) atualiza a resposta
-    const row = { matricula:matricula, transportador_alocado:transportador, valor_fechado:valor };
-    const p = f.placa.value.trim(); if(p) row.placa_veiculo = p;
-    if(semPreco) row.preco_informado = preco;
-    if(ehNegociacao){ row.tipo_fechamento = "negociacao_direta"; row.alteracao_tipo = alt; row.alteracao_detalhe = detalhe; }
-
     const resp = await fetch(`${SUPABASE_URL}/rest/v1/respostas_operacao?alerta_id=eq.${+a}`, {
       method:"PATCH", headers:{...SB_HEADERS,"Prefer":"return=minimal"}, body:JSON.stringify(row) });
-    if(resp.status===204 || resp.status===200){ sucesso(matricula, row, preco); return; }
+    if(resp.status===204 || resp.status===200){ sucesso(matricula, row); return; }
     await resp.text();
     msg.textContent = "Erro ao salvar ("+resp.status+"). Tente novamente.";
     btn.disabled=false; btn.textContent="Salvar dados";
@@ -250,10 +301,10 @@ async function onSalvar(e){
   }
 }
 
-function sucesso(matricula, row, preco){
-  const neg = row.tipo_fechamento === "negociacao_direta"
-    ? `<p>🤝 <b>Negociação direta</b> — ${esc(row.alteracao_tipo)}: ${esc(row.alteracao_detalhe)}</p>` : "";
-  const prc = preco!=null ? `<p>Tarifa informada: <b>${brl(preco)}</b></p>` : "";
+function sucesso(matricula, row){
+  const neg = ehNegociacao
+    ? `<p>🤝 <b>Negociação direta</b> — ${esc(dados1.alt)}: ${esc(dados1.detalhe)}</p>` : "";
+  const prc = dados1.preco!=null ? `<p>Tarifa informada: <b>${brl(dados1.preco)}</b></p>` : "";
   render(`<div class="top" style="background:#1e7d45"><h1>✅ Tudo certo!</h1></div>
     <div class="body center"><div class="big">🎉</div>
       <p>Matrícula <b>${esc(matricula)}</b> fechou por <b>${brl(row.valor_fechado)}</b>.</p>
@@ -317,6 +368,8 @@ function jaRespondida(){
 // início
 if(!a || !["assumido","negociacao","recusado"].includes(acaoUI)) telaErro("Link inválido ou incompleto.");
 else if(acaoUI==="recusado") formRecusar();
+else if(acaoUI==="negociacao") telaNegociacao();
+else if(semPreco) telaSemPreco();
 else telaConfirmacao();
 </script>
 </body>
